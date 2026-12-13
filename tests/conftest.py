@@ -1,71 +1,54 @@
-from datetime import datetime
-from pathlib import Path
-
 import pytest
 from selenium import webdriver
+from selenium.webdriver.chrome.options import Options as ChromeOptions
+from selenium.webdriver.chrome.service import Service as ChromeService
+from selenium.webdriver.firefox.options import Options as FirefoxOptions
+from selenium.webdriver.firefox.service import Service as FirefoxService
 from webdriver_manager.chrome import ChromeDriverManager
 from webdriver_manager.firefox import GeckoDriverManager
-from py.xml import html
-from pythonProject1.utils.test_data import TestConfig
+
+from utils.test_data import TestConfig
 
 
 def pytest_addoption(parser):
-    parser.addoption("--browser", action="store", default="chrome", help="Browser to run tests on")
+    parser.addoption(
+        "--browser",
+        action="store",
+        choices=("chrome", "firefox"),
+        default="chrome",
+        help="Browser used for UI tests.",
+    )
+    parser.addoption(
+        "--headless",
+        action="store_true",
+        help="Run the browser without opening a visible window.",
+    )
 
 
-@pytest.fixture(scope="function", autouse=True)
+@pytest.fixture
 def browser(request):
     browser_name = request.config.getoption("--browser")
-    if browser_name.lower() == "chrome":
-        driver = webdriver.Chrome(ChromeDriverManager().install())
-    elif browser_name.lower() == "firefox":
-        driver = webdriver.Firefox(executable_path=GeckoDriverManager().install())
+    headless = request.config.getoption("--headless")
+
+    if browser_name == "chrome":
+        options = ChromeOptions()
+        if headless:
+            options.add_argument("--headless=new")
+            options.add_argument("--no-sandbox")
+            options.add_argument("--disable-dev-shm-usage")
+        driver = webdriver.Chrome(
+            service=ChromeService(ChromeDriverManager().install()),
+            options=options,
+        )
     else:
-        raise ValueError(f"Unsupported browser: {browser_name}")
+        options = FirefoxOptions()
+        if headless:
+            options.add_argument("-headless")
+        driver = webdriver.Firefox(
+            service=FirefoxService(GeckoDriverManager().install()),
+            options=options,
+        )
 
     driver.get(TestConfig.BASE_URL)
     yield driver
-    driver.get(TestConfig.BASE_URL)
     driver.quit()
-
-# check for commit 4th
-@pytest.hookimpl(tryfirst=True, hookwrapper=True)
-def pytest_runtest_makereport(item, call,config):
-    # Execute all other hooks to obtain the report object
-    outcome = yield
-    report = outcome.get_result()
-
-    # Check if the test has failed
-    if report.when == "call" and report.failed:
-        # Access the browser fixture
-        driver = item.funcargs.get('browser')
-        if driver:
-            # Take a screenshot and save it
-            screenshot_path = f"screenshots/{item.nodeid.replace('::', '_')}.png"
-            driver.save_screenshot(screenshot_path)
-    config._metadata = {
-        'Tester': 'Kapil Nassa',
-        'Date': datetime.now().strftime("%Y-%m-%d")
-    }
-
-    today = datetime.now()
-    report_dir = Path("pytest_reports", today.strftime("%Y%m%d"))
-    report_dir.mkdir(parents=True, exist_ok=True)
-    pytest_html = report_dir / f"Pytest_Report_{'%Y%m%d%H%M'}.html"
-    config.option.htmlpath = report_dir
-    config.option.self_contained_html = True
-
-
-@pytest.fixture(scope="session", autouse=True)
-def configure_directories():
-    import os
-    os.makedirs("screenshots", exist_ok=True)
-
-
-def pytest_html_report_title(report):
-    report.title = "PyTest Report"
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_html_results_summary(prefix, summary, postfix):
-    prefix.extend([html.p("Tester: Kapil Nassa")])
